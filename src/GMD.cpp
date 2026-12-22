@@ -184,7 +184,7 @@ geode::Result<GJGameLevel*> ImportGmdFile::intoLevel() const {
     level->m_demon = 0;
     level->m_dailyID = 0;
     level->m_gauntletLevel = false;
-    level->m_gauntletLevel2 = false;
+    level->m_gauntletLevelUnlocked = false;
 
     if (isOldFile && level->m_levelDesc.size()) {
         if (auto res = base64::decodeString(level->m_levelDesc)) {
@@ -239,7 +239,8 @@ geode::Result<ByteVector> ExportGmdFile::intoBytes() const {
             auto count = ZipUtils::ccDeflateMemory(
                 reinterpret_cast<unsigned char*>(data.data()),
                 data.size(),
-                &zippedData
+                &zippedData,
+                -1
             );
             if (!count) {
                 return Err("Unable to compress level data");
