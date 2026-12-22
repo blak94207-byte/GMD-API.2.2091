@@ -6,10 +6,9 @@ static void removeNullbytesFromString(std::string& str) {
     }
 }
 
-auto ::handlePlistDataForParsing(std::string& value) -> bool {
+bool handlePlistDataForParsing(std::string& value) {
     removeNullbytesFromString(value);
 
-    // add gjver if it's missing as otherwise DS_Dictionary fails to load the data
     auto pos = value.substr(0, 100).find("<plist version=\"1.0\">");
     if (pos != std::string::npos) {
         value.replace(pos, 21, "<plist version=\"1.0\" gjver=\"2.0\">");
