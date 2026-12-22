@@ -13,7 +13,7 @@ using namespace gmd;
 
 static std::string extensionWithoutDot(asp::fs::PathView path) {
     if (auto extOpt = path.extension()) {
-        auto ext = std::string(extOpt->native());
+        auto ext = extOpt->string();
         if (!ext.empty() && ext[0] == '.') {
             return ext.substr(1);
         }
@@ -136,13 +136,13 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
                         songTargetPath = "Resources/" + songFile;
                     }
 
-                    std::filesystem::path oldSongPath = songTargetPath;
-                    while (std::filesystem::exists(oldSongPath)) {
-                        // @geode-ignore(unknown-resource)
-                        oldSongPath.replace_filename(oldSongPath.stem().string() + "_.mp3");
-                    }
-                    if (std::filesystem::exists(oldSongPath)) {
-                        std::filesystem::rename(songTargetPath, oldSongPath);
+                    if (std::filesystem::exists(songTargetPath)) {
+                        std::filesystem::path backupPath = songTargetPath;
+                        do {
+                            // @geode-ignore(unknown-resource)
+                            backupPath.replace_filename(backupPath.stem().string() + "_.mp3");
+                        } while (std::filesystem::exists(backupPath));
+                        std::filesystem::rename(songTargetPath, backupPath);
                     }
                     (void)file::writeBinary(asp::fs::Path(songTargetPath.string()), songData);
                 }
@@ -262,7 +262,7 @@ geode::Result<ByteVector> ExportGmdFile::intoBytes() const {
             if (m_includeSong) {
                 auto path = asp::fs::Path(std::string(m_level->getAudioFileName()));
                 if (auto fn = path.filename()) {
-                    json["song-file"] = std::string(fn->native());
+                    json["song-file"] = fn->string();
                 } else {
                     json["song-file"] = "";
                 }
