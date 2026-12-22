@@ -9,15 +9,15 @@
 using namespace geode::prelude;
 using namespace gmd;
 
-static std::string extensionWithoutDot(std::filesystem::path const& path) {
-    auto ext = path.extension().string();
-    if (ext.size()) {
+static std::string extensionWithoutDot(asp::fs::PathView path) {
+    auto ext = std::string(path.extension());
+    if (!ext.empty() && ext[0] == '.') {
         return ext.substr(1);
     }
-    return "";
+    return ext;
 }
+
 static bool verifySongFileName(std::string const& name) {
-    // Make sure that the song name is .mp3 and the name is parseable as a number
     if (name.ends_with(".mp3")) {
         try {
             (void)std::stoi(name.substr(0, name.size() - 4));
@@ -29,8 +29,8 @@ static bool verifySongFileName(std::string const& name) {
 }
 
 ImportGmdFile::ImportGmdFile(
-    std::filesystem::path const& path
-) : m_path(path) {}
+    asp::fs::Path path
+) : m_path(std::move(path)) {}
 
 bool ImportGmdFile::tryInferType() {
     if (auto ext = gmdTypeFromString(extensionWithoutDot(m_path).c_str())) {
@@ -49,8 +49,8 @@ ImportGmdFile& ImportGmdFile::inferType() {
     return *this;
 }
 
-ImportGmdFile ImportGmdFile::from(std::filesystem::path const& path) {
-    return ImportGmdFile(path);
+ImportGmdFile ImportGmdFile::from(asp::fs::Path path) {
+    return ImportGmdFile(std::move(path));
 }
 
 ImportGmdFile& ImportGmdFile::setImportSong(bool song) {
@@ -67,7 +67,9 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
     }
     switch (m_type.value()) {
         case GmdFileType::Gmd: {
-            return file::readString(m_path).mapErr([this](std::string err) { return fmt::format("Unable to read {}: {}", m_path, err); });
+            return file::readString(m_path).mapErr([this](auto const& err) {
+                return fmt::format("Unable to read {}: {}", m_path, err);
+            });
         } break;
     
         case GmdFileType::Lvl: {
@@ -93,35 +95,31 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
             try {
                 GEODE_UNWRAP_INTO(
                     auto unzip, file::Unzip::create(m_path)
-                        .mapErr([](std::string err) { return fmt::format("Unable to read file: {}", err); })
+                        .mapErr([](auto const& err) { return fmt::format("Unable to read file: {}", err); })
                 );
 
-                // read metadata
                 GEODE_UNWRAP_INTO(
                     auto jsonData, unzip.extract("level.meta")
-                        .mapErr([](std::string err) { return fmt::format("Unable to read metadata: {}", err); })
+                        .mapErr([](auto const& err) { return fmt::format("Unable to read metadata: {}", err); })
                 );
 
                 GEODE_UNWRAP_INTO(
                     auto json, matjson::parse(std::string(jsonData.begin(), jsonData.end()))
-                        .mapErr([](std::string err) { return fmt::format("Unable to parse metadata: {}", err); })
+                        .mapErr([](auto const& err) { return fmt::format("Unable to parse metadata: {}", err); })
                 );
 
                 JsonExpectedValue root(json, "[level.meta]");
                 
-                // unzip song
                 std::string songFile;
                 root.has("song-file").into(songFile);
                 if (m_importSong && songFile.size()) {
-                    // make sure the song file name is legit. without this check 
-                    // it's possible to do arbitary code execution with gmd2
                     if (!verifySongFileName(songFile)) {
                         return Err("Song file name '{}' is invalid!", songFile);
                     }
 
                     GEODE_UNWRAP_INTO(
                         auto songData, unzip.extract(songFile)
-                            .mapErr([](std::string err) { return fmt::format("Unable to read song file: {}", err); })
+                            .mapErr([](auto const& err) { return fmt::format("Unable to read song file: {}", err); })
                     );
 
                     std::filesystem::path songTargetPath;
@@ -133,8 +131,6 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
                         songTargetPath = "Resources/" + songFile;
                     }
 
-                    // if we're replacing a file, figure out a different name 
-                    // for the old one
                     std::filesystem::path oldSongPath = songTargetPath;
                     while (std::filesystem::exists(oldSongPath)) {
                         // @geode-ignore(unknown-resource)
@@ -143,12 +139,12 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
                     if (std::filesystem::exists(oldSongPath)) {
                         std::filesystem::rename(songTargetPath, oldSongPath);
                     }
-                    (void)file::writeBinary(songTargetPath, songData);
+                    (void)file::writeBinary(asp::fs::Path(songTargetPath.string()), songData);
                 }
 
                 GEODE_UNWRAP_INTO(
                     auto levelData, unzip.extract("level.data")
-                        .mapErr([](std::string err) { return fmt::format("Unable to read level data: {}", err); })
+                        .mapErr([](auto const& err) { return fmt::format("Unable to read level data: {}", err); })
                 );
 
                 return Ok(std::string(levelData.begin(), levelData.end()));
@@ -185,15 +181,12 @@ geode::Result<GJGameLevel*> ImportGmdFile::intoLevel() const {
     level->m_gauntletLevel = false;
     level->m_gauntletLevel2 = false;
 
-    // old gdshare double base64 encoded the description,
-    // so we decode it again
     if (isOldFile && level->m_levelDesc.size()) {
         if(auto res = base64::decodeString(level->m_levelDesc)) {
             level->m_levelDesc = res.unwrap();
         }
     }
 
-    // this is required for supporting pre-1.9 gmds
     if(!level->m_levelString.size()) {
         level->m_levelString = dict.get()->getStringForKey("k4");
     }
@@ -262,8 +255,8 @@ geode::Result<ByteVector> ExportGmdFile::intoBytes() const {
 
             auto json = matjson::Value();
             if (m_includeSong) {
-                auto path = std::filesystem::path(std::string(m_level->getAudioFileName()));
-                json["song-file"] = path.filename().string();
+                auto path = asp::fs::Path(std::string(m_level->getAudioFileName()));
+                json["song-file"] = std::string(path.filename());
                 json["song-is-custom"] = m_level->m_songID;
                 GEODE_UNWRAP(zip.addFrom(path));
             }
@@ -279,7 +272,7 @@ geode::Result<ByteVector> ExportGmdFile::intoBytes() const {
     }
 }
 
-geode::Result<> ExportGmdFile::intoFile(std::filesystem::path const& path) const {
+geode::Result<> ExportGmdFile::intoFile(asp::fs::PathView path) const {
     GEODE_UNWRAP_INTO(auto data, this->intoBytes());
     GEODE_UNWRAP(file::writeBinary(path, data));
     return Ok();
@@ -287,17 +280,17 @@ geode::Result<> ExportGmdFile::intoFile(std::filesystem::path const& path) const
 
 geode::Result<> gmd::exportLevelAsGmd(
     GJGameLevel* level,
-    std::filesystem::path const& to,
+    asp::fs::PathView to,
     GmdFileType type
 ) {
     return ExportGmdFile::from(level).setType(type).intoFile(to);
 }
 
-geode::Result<GJGameLevel*> gmd::importGmdAsLevel(std::filesystem::path const& from) {
-    return ImportGmdFile::from(from).inferType().intoLevel();
+geode::Result<GJGameLevel*> gmd::importGmdAsLevel(asp::fs::Path from) {
+    return ImportGmdFile::from(std::move(from)).inferType().intoLevel();
 }
 
-GmdFileKind gmd::getGmdFileKind(std::filesystem::path const& path) {
+GmdFileKind gmd::getGmdFileKind(asp::fs::PathView path) {
     auto ext = extensionWithoutDot(path);
     if (gmdListTypeFromString(ext.c_str())) {
         return GmdFileKind::List;
