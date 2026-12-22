@@ -1,20 +1,25 @@
 #include "Shared.hpp"
 #include <GMD.hpp>
-#include <Geode/utils/file.hpp>
-#include <Geode/utils/base64.hpp>
 #include <Geode/binding/MusicDownloadManager.hpp>
-#include <Geode/utils/JsonValidation.hpp>
 #include <Geode/cocos/support/base64.h>
+#include <Geode/utils/JsonValidation.hpp>
+#include <Geode/utils/base64.hpp>
+#include <Geode/utils/file.hpp>
+#include <cstdlib>
+#include <filesystem>
 
 using namespace geode::prelude;
 using namespace gmd;
 
 static std::string extensionWithoutDot(asp::fs::PathView path) {
-    auto ext = std::string(path.extension());
-    if (!ext.empty() && ext[0] == '.') {
-        return ext.substr(1);
+    if (auto extOpt = path.extension()) {
+        auto ext = std::string(extOpt->native());
+        if (!ext.empty() && ext[0] == '.') {
+            return ext.substr(1);
+        }
+        return ext;
     }
-    return ext;
+    return "";
 }
 
 static bool verifySongFileName(std::string const& name) {
@@ -23,7 +28,7 @@ static bool verifySongFileName(std::string const& name) {
             (void)std::stoi(name.substr(0, name.size() - 4));
             return true;
         }
-        catch(...) {}
+        catch (...) {}
     }
     return false;
 }
@@ -68,13 +73,13 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
     switch (m_type.value()) {
         case GmdFileType::Gmd: {
             return file::readString(m_path).mapErr([this](auto const& err) {
-                return fmt::format("Unable to read {}: {}", m_path, err);
+                return fmt::format("Unable to read {}: {}", m_path.string(), err);
             });
         } break;
-    
+
         case GmdFileType::Lvl: {
             GEODE_UNWRAP_INTO(auto data, file::readBinary(m_path));
-            unsigned char* unzippedData;
+            unsigned char* unzippedData = nullptr;
             auto count = ZipUtils::ccInflateMemory(
                 data.data(),
                 data.size(),
@@ -87,7 +92,7 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
                 reinterpret_cast<const char*>(unzippedData),
                 count
             );
-            free(unzippedData);
+            std::free(unzippedData);
             return Ok(str);
         } break;
 
@@ -109,7 +114,7 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
                 );
 
                 JsonExpectedValue root(json, "[level.meta]");
-                
+
                 std::string songFile;
                 root.has("song-file").into(songFile);
                 if (m_importSong && songFile.size()) {
@@ -148,7 +153,7 @@ geode::Result<std::string> ImportGmdFile::getLevelData() const {
                 );
 
                 return Ok(std::string(levelData.begin(), levelData.end()));
-            } catch(std::exception& e) {
+            } catch (std::exception& e) {
                 return Err("Unable to read zip: " + std::string(e.what()));
             }
         } break;
@@ -182,12 +187,12 @@ geode::Result<GJGameLevel*> ImportGmdFile::intoLevel() const {
     level->m_gauntletLevel2 = false;
 
     if (isOldFile && level->m_levelDesc.size()) {
-        if(auto res = base64::decodeString(level->m_levelDesc)) {
+        if (auto res = base64::decodeString(level->m_levelDesc)) {
             level->m_levelDesc = res.unwrap();
         }
     }
 
-    if(!level->m_levelString.size()) {
+    if (!level->m_levelString.size()) {
         level->m_levelString = dict.get()->getStringForKey("k4");
     }
 
@@ -240,7 +245,7 @@ geode::Result<ByteVector> ExportGmdFile::intoBytes() const {
                 return Err("Unable to compress level data");
             }
             auto bytes = ByteVector(
-                reinterpret_cast<uint8_t*>(zippedData), 
+                reinterpret_cast<uint8_t*>(zippedData),
                 reinterpret_cast<uint8_t*>(zippedData + count)
             );
             if (zippedData) {
@@ -256,7 +261,11 @@ geode::Result<ByteVector> ExportGmdFile::intoBytes() const {
             auto json = matjson::Value();
             if (m_includeSong) {
                 auto path = asp::fs::Path(std::string(m_level->getAudioFileName()));
-                json["song-file"] = std::string(path.filename());
+                if (auto fn = path.filename()) {
+                    json["song-file"] = std::string(fn->native());
+                } else {
+                    json["song-file"] = "";
+                }
                 json["song-is-custom"] = m_level->m_songID;
                 GEODE_UNWRAP(zip.addFrom(path));
             }
