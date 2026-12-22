@@ -13,7 +13,7 @@ using namespace gmd;
 
 static std::string extensionWithoutDot(asp::fs::PathView path) {
     if (auto extOpt = path.extension()) {
-        auto ext = extOpt->string();
+        auto ext = std::string(*extOpt);
         if (!ext.empty() && ext[0] == '.') {
             return ext.substr(1);
         }
@@ -263,7 +263,7 @@ geode::Result<ByteVector> ExportGmdFile::intoBytes() const {
             if (m_includeSong) {
                 auto path = asp::fs::Path(std::string(m_level->getAudioFileName()));
                 if (auto fn = path.filename()) {
-                    json["song-file"] = fn->string();
+                    json["song-file"] = std::string(*fn);
                 } else {
                     json["song-file"] = "";
                 }
