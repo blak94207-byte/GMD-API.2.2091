@@ -10,17 +10,17 @@ using namespace geode::prelude;
 using namespace gmd;
 
 struct ImportGmdList::Impl {
-    std::filesystem::path path;
+    asp::fs::Path path;
     GmdListFileType type = DEFAULT_GMD_LIST_TYPE;
 
-    Impl(std::filesystem::path const& path) : path(path) {}
+    Impl(asp::fs::Path path) : path(std::move(path)) {}
 };
 
-ImportGmdList::ImportGmdList(std::filesystem::path const& path)
-  : m_impl(std::make_unique<Impl>(path)) {}
+ImportGmdList::ImportGmdList(asp::fs::Path path)
+  : m_impl(std::make_unique<Impl>(std::move(path))) {}
 
-ImportGmdList ImportGmdList::from(std::filesystem::path const& path) {
-    return ImportGmdList(path);
+ImportGmdList ImportGmdList::from(asp::fs::Path path) {
+    return ImportGmdList(std::move(path));
 }
 ImportGmdList::~ImportGmdList() {}
 
@@ -31,7 +31,7 @@ ImportGmdList& ImportGmdList::setType(GmdListFileType type) {
 
 Result<Ref<GJLevelList>> ImportGmdList::intoList() {
     GEODE_UNWRAP_INTO(auto data, file::readString(m_impl->path)
-        .mapErr([this](std::string err) { return fmt::format("Unable to read {}: {}", m_impl->path, err); })
+        .mapErr([this](auto const& err) { return fmt::format("Unable to read {}: {}", m_impl->path, err); })
     );
     handlePlistDataForParsing(data);
 
@@ -76,15 +76,17 @@ geode::Result<geode::ByteVector> ExportGmdList::intoBytes() const {
     auto data = std::string(dict->saveRootSubDictToString());
     return Ok(ByteVector(data.begin(), data.end()));
 }
-geode::Result<> ExportGmdList::intoFile(std::filesystem::path const& path) const {
+
+geode::Result<> ExportGmdList::intoFile(asp::fs::PathView path) const {
     GEODE_UNWRAP_INTO(auto data, this->intoBytes());
     GEODE_UNWRAP(file::writeBinary(path, data));
     return Ok();
 }
 
-Result<> gmd::exportListAsGmd(GJLevelList* list, std::filesystem::path const& to, GmdListFileType type) {
+Result<> gmd::exportListAsGmd(GJLevelList* list, asp::fs::PathView to, GmdListFileType type) {
     return ExportGmdList::from(list).setType(type).intoFile(to);
 }
-Result<Ref<GJLevelList>> gmd::importGmdAsList(std::filesystem::path const& from) {
-    return ImportGmdList::from(from).setType(DEFAULT_GMD_LIST_TYPE).intoList();
+
+Result<Ref<GJLevelList>> gmd::importGmdAsList(asp::fs::Path from) {
+    return ImportGmdList::from(std::move(from)).setType(DEFAULT_GMD_LIST_TYPE).intoList();
 }
